@@ -335,6 +335,8 @@ const SFX = (() => {
     swish() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.12, 0.05, 'bandpass', 900, 1.5, 2200); },
     turn() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.22, 0.09, 'highpass', 2600, 0.8, 800); },
     stumble() { if (!ok()) return; const t = ctx.currentTime; tone('sine', 140, t, 0.002, 0.18, 0.4, 50); tone('square', 320, t, 0.005, 0.22, 0.05, 110); noise(t, 0.12, 0.15, 'lowpass', 700); },
+    incoming() { if (!ok()) return; const t = ctx.currentTime; tone('sine', 1500, t, 0.05, 1.9, 0.08, 300); tone('triangle', 760, t, 0.05, 1.9, 0.04, 150); },
+    boom() { if (!ok()) return; const t = ctx.currentTime; noise(t, 1.6, 0.7, 'lowpass', 900, 0.7, 60); tone('sine', 60, t, 0.003, 1.2, 0.8, 22); },
     crash() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.6, 0.45, 'lowpass', 1600, 0.7, 180); tone('sine', 90, t, 0.002, 0.5, 0.6, 28); },
     fall() { if (!ok()) return; const t = ctx.currentTime; tone('sine', 700, t, 0.01, 1.1, 0.07, 160); noise(t, 1.2, 0.1, 'bandpass', 1800, 0.8, 300); },
     caught() { if (!ok()) return; const t = ctx.currentTime; tone('sawtooth', 440, t, 0.01, 0.6, 0.08, 110); tone('square', 880, t + 0.05, 0.005, 0.12, 0.05); tone('square', 660, t + 0.22, 0.005, 0.12, 0.05); },
@@ -1345,9 +1347,131 @@ function botAnimate(dt, st) {
   else if (!P.ground) botPlay('Jump', 0.08, 1.7);
   else { botPlay('Running', 0.12); BOT.acts.Running.timeScale = 1.05 + (P.speed - 13) * 0.035; }
   BOT.mixer.update(st === 'paused' ? 0 : dt);
-  if (BOT.torso) { BOT.torso.getWorldPosition(_bv); RIG.body.worldToLocal(_bv); RIG.bag.position.set(_bv.x, _bv.y + 0.42, _bv.z + 0.34); }
+  if (BOT.torso) { BOT.torso.getWorldPosition(_bv); RIG.body.worldToLocal(_bv); RIG.bag.position.set(_bv.x, _bv.y + 0.92, _bv.z + 0.22); }
   return true;
 }
+
+// ---------------------------------------------------------------- set pieces: a plane going down onto the route, and life in the sky
+const planeGeo = merged([
+  part(sc(Cy(0.75, 0.55, 8.6, 14), 1, 1, 1), 0xe9e6df, 0, 0, 0, Math.PI / 2),           // fuselage
+  part(sc(Sp(0.75, 14, 10), 1, 1, 1.6), 0xe9e6df, 0, 0, -4.3),                              // nose
+  part(sc(Sp(0.55, 12, 8), 1, 1, 2.2), 0xe9e6df, 0, 0.05, 4.4),                             // tail cone
+  part(Bx(1.62, 0.32, 8.0), 0xc23a32, 0, -0.08, 0.2),                                       // livery stripe
+  part(sc(Sp(0.62, 12, 8), 1, 0.5, 1.4), 0x24313d, 0, 0.42, -3.6),                          // cockpit glass
+  part(Bx(11.5, 0.18, 1.9), 0xdedbd2, 0, -0.25, -0.6),                                      // wings
+  part(Bx(0.5, 0.2, 1.95), 0xc23a32, -5.55, -0.25, -0.6), part(Bx(0.5, 0.2, 1.95), 0xc23a32, 5.55, -0.25, -0.6),
+  part(Cy(0.38, 0.38, 1.5, 10), 0x5b6168, -2.4, -0.55, -1.2, Math.PI / 2), part(Cy(0.38, 0.38, 1.5, 10), 0x5b6168, 2.4, -0.55, -1.2, Math.PI / 2), // engines
+  part(Bx(4.2, 0.14, 1.1), 0xdedbd2, 0, 0.25, 4.6),                                         // tailplane
+  part(Bx(0.16, 1.9, 1.4), 0xc23a32, 0, 1.15, 4.7),                                         // fin
+]);
+const planeMat = M.prop;
+const linerMat = M.prop.clone(); linerMat.fog = false; linerMat.color = new THREE.Color(0xb9a6a8);
+const heliGeo = merged([
+  part(sc(Sp(1.1, 14, 10), 1, 0.95, 1.5), 0x1d2a3a), part(sc(Sp(0.8, 12, 8), 0.9, 0.7, 0.9), 0x7fb6d6, 0, 0.2, -1.05),
+  part(Bx(0.28, 0.3, 4.2), 0x1d2a3a, 0, 0.25, 2.7), part(Bx(0.1, 1.1, 0.6), 0xd94a3a, 0, 0.75, 4.7),
+  part(Bx(0.1, 0.12, 2.6), 0x30363d, -0.75, -1.15, 0), part(Bx(0.1, 0.12, 2.6), 0x30363d, 0.75, -1.15, 0),
+  part(Bx(0.08, 0.5, 0.08), 0x30363d, -0.75, -0.9, -0.6), part(Bx(0.08, 0.5, 0.08), 0x30363d, 0.75, -0.9, -0.6),
+  part(Cy(0.08, 0.08, 0.5, 6), 0x30363d, 0, 1.15, 0),
+]);
+const rotorMat = new THREE.MeshBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
+function blinker(color, size) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.dot, color, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, transparent: true })); m.scale.setScalar(size); return m; }
+
+const EV = (() => {
+  // the plane that comes down on the route
+  const crash = { on: false, phase: '', t: 0, T: 2.1, r: null, s: 0, free: 0, cx: 0, from: new THREE.Vector3(), to: new THREE.Vector3(), yaw: 0, warned: false };
+  const plane = new THREE.Mesh(planeGeo, planeMat); plane.castShadow = true; plane.visible = false; plane.rotation.order = 'YXZ'; scene.add(plane);
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 24), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthWrite: false }));
+  shadow.rotation.x = -Math.PI / 2; shadow.visible = false; scene.add(shadow);
+  // sky traffic
+  const liner = new THREE.Mesh(planeGeo, linerMat); liner.scale.setScalar(3.2); liner.rotation.order = 'YXZ'; scene.add(liner);
+  const lRed = blinker(0xff3030, 9), lWhite = blinker(0xffffff, 11); scene.add(lRed, lWhite);
+  const L = { t: 0, dur: 40, from: new THREE.Vector3(), to: new THREE.Vector3(), wait: 4 };
+  const heli = new THREE.Group(), heliBody = new THREE.Mesh(heliGeo, planeMat); heli.add(heliBody);
+  const rotor = new THREE.Mesh(new THREE.CircleGeometry(3.6, 20), rotorMat); rotor.rotation.x = -Math.PI / 2; rotor.position.y = 1.42; heli.add(rotor);
+  const tailRotor = new THREE.Mesh(new THREE.CircleGeometry(0.6, 12), rotorMat); tailRotor.rotation.y = Math.PI / 2; tailRotor.position.set(0.12, 0.8, 4.75); heli.add(tailRotor);
+  const hRed = blinker(0xff3030, 2.2); hRed.position.set(0, -0.6, 0.6); heli.add(hRed);
+  heli.rotation.order = 'YXZ'; scene.add(heli);
+  const H = { a: 0, r: 95, y: 34, cx: 0, cz: 0 };
+  const _a = new THREE.Vector3(), _b = new THREE.Vector3();
+  let nextAt = 420;
+
+  function reset() { crash.on = false; plane.visible = false; shadow.visible = false; nextAt = (save.runs < 2 ? 650 : 380) + rnd(0, 250); }
+  function trigger() {
+    const r = P.run, s = P.s + P.speed * (crash.T + 1.6) + 6;
+    if (s + 14 > r.L - HALF - 10 || gapOverlap(r, s - 12, s + 12) || r.drops.some(d => Math.abs(d.s - s) < 16)) return false;
+    clearAhead(r, s - 10, s + 10);
+    for (const c of r.coins) if (c.st === 0 && c.s > s - 10 && c.s < s + 10) { c.st = 2; POOL.coin.release(c.i); }
+    for (const p of r.picks) if (!p.taken && Math.abs(p.s - s) < 10) { p.taken = true; p.pool.release(p.i); W.picks.delete(p); }
+    const free = chance(0.5) ? 0 : 2, side = free === 0 ? 1 : -1;
+    crash.cx = side * 1.5;
+    Object.assign(crash, { on: true, phase: 'fly', t: 0, r, s, free, warned: false });
+    wpos(r, s, crash.cx, _w); crash.to.set(_w.x, 0.95, _w.z);
+    wpos(r, s + 150, side * 38, _w); crash.from.set(_w.x, 30, _w.z);
+    crash.yaw = Math.atan2(-(crash.to.x - crash.from.x), -(crash.to.z - crash.from.z));
+    coinLine(r, s - 14, free, 14, 1.0, 2.1); // a line of coins through the gap it leaves
+    plane.visible = true; shadow.visible = true;
+    msg('Incoming!', 'A plane is coming down', 2.0); SFX.incoming && SFX.incoming();
+    return true;
+  }
+  function impact() {
+    const r = crash.r, s = crash.s, free = crash.free;
+    const x0 = free === 0 ? -1.2 : -HALF, x1 = free === 0 ? HALF : 1.2;
+    r.obs.push({ k: 'block', s0: s - 4.6, s1: s + 4.6, x0, x1, y0: 0, y1: 2.6, hit: false, ii: -1 });
+    crash.phase = 'wreck'; crash.t = 0;
+    plane.position.copy(crash.to); plane.rotation.set(-0.12, crash.yaw + (free === 0 ? 0.35 : -0.35), free === 0 ? 0.32 : -0.32);
+    const d = plane.position.distanceTo(_rp);
+    CAM.shake = Math.min(1, CAM.shake + clamp(1.4 - d / 70, 0.2, 1)); SFX.crash(); SFX.boom && SFX.boom();
+    for (let i = 0; i < 70; i++) { const a = Math.random() * TAU, e = rnd(0, 1), v = rnd(4, 12); FX.emit(crash.to.x, 1.2, crash.to.z, Math.cos(a) * v, e * v, Math.sin(a) * v, 1, rnd(0.45, 0.8), 0.15, 1, rnd(0.5, 1.2), rnd(0.4, 0.9), 4); }
+    for (let i = 0; i < 40; i++) DUST.emit(crash.to.x + rnd(-3, 3), 1 + rnd(0, 2), crash.to.z + rnd(-3, 3), rnd(-3, 3), rnd(1, 5), rnd(-3, 3), 0.2, 0.18, 0.17, 0.7, rnd(1.6, 3.2), rnd(1.2, 2.2), -0.6);
+  }
+  function step() {
+    if (crash.on || state !== 'run' || P.dist < nextAt || R.t < 8) return;
+    if (trigger()) nextAt = P.dist + rnd(650, 1000); else nextAt = P.dist + 40;
+  }
+  function update(dt) {
+    // the crashing plane
+    if (crash.on) {
+      crash.t += dt;
+      if (crash.r.dead) { crash.on = false; plane.visible = false; shadow.visible = false; }
+      else if (crash.phase === 'fly') {
+        const u = Math.min(1, crash.t / crash.T), e = u * u;
+        plane.position.lerpVectors(crash.from, crash.to, u); plane.position.y = lerp(crash.from.y, crash.to.y, e) + 4 * Math.sin(u * Math.PI) * (1 - u);
+        plane.rotation.set(-0.35 - 0.25 * u, crash.yaw, 0.5 * Math.sin(crash.t * 5) + 0.3);
+        shadow.position.set(lerp(crash.from.x, crash.to.x, u), 0.04, lerp(crash.from.z, crash.to.z, u)); shadow.scale.setScalar(3 + 4 * u); shadow.material.opacity = 0.45 * u;
+        for (let i = 0; i < 3; i++) {
+          DUST.emit(plane.position.x + rnd(-0.6, 0.6), plane.position.y + rnd(-0.4, 0.4), plane.position.z + rnd(-0.6, 0.6), rnd(-0.5, 0.5), rnd(0, 1), rnd(-0.5, 0.5), 0.16, 0.15, 0.15, 0.6, rnd(1.4, 2.6), rnd(1.4, 2.4), -0.4);
+          FX.emit(plane.position.x + rnd(-1.5, 1.5), plane.position.y - 0.3, plane.position.z + rnd(-1.5, 1.5), 0, 0, 0, 1, 0.55, 0.15, 1, rnd(0.6, 1.1), 0.25, 0);
+        }
+        if (u >= 1) { impact(); shadow.visible = false; }
+      } else {
+        if (Math.random() < dt * 40) FX.emit(crash.to.x + rnd(-2.5, 2.5), rnd(0.6, 1.6), crash.to.z + rnd(-2.5, 2.5), rnd(-0.4, 0.4), rnd(1.5, 3.5), rnd(-0.4, 0.4), 1, rnd(0.4, 0.7), 0.12, 1, rnd(0.4, 0.9), rnd(0.4, 0.8), -1);
+        if (Math.random() < dt * 14) DUST.emit(crash.to.x + rnd(-2, 2), rnd(1.5, 2.5), crash.to.z + rnd(-2, 2), rnd(-0.3, 0.3), rnd(2, 3.5), rnd(-0.3, 0.3), 0.14, 0.13, 0.13, 0.55, rnd(1.8, 3), rnd(2, 3), -0.3);
+        if (P.run !== crash.r && !W.runs.has(crash.r)) { crash.on = false; plane.visible = false; }
+        if (P.run === crash.r && P.s > crash.s + 80) { crash.on = false; plane.visible = false; }
+      }
+    }
+    // an airliner crossing the sky now and then
+    const cx = camera.position.x, cz = camera.position.z;
+    if (L.wait > 0) { L.wait -= dt; liner.visible = lRed.visible = lWhite.visible = false; if (L.wait <= 0) {
+      const a = rnd(0, TAU), b = a + Math.PI + rnd(-0.6, 0.6), y = rnd(110, 160);
+      L.from.set(cx + Math.cos(a) * 520, y, cz + Math.sin(a) * 520); L.to.set(cx + Math.cos(b) * 520, y + rnd(-10, 25), cz + Math.sin(b) * 520); L.t = 0; L.dur = rnd(28, 40);
+      liner.rotation.set(0.05, Math.atan2(-(L.to.x - L.from.x), -(L.to.z - L.from.z)), 0);
+    } } else {
+      L.t += dt; const u = L.t / L.dur; liner.visible = lRed.visible = lWhite.visible = true;
+      liner.position.lerpVectors(L.from, L.to, u);
+      lRed.position.copy(liner.position); lRed.position.y -= 2.5; lRed.material.opacity = Math.floor(L.t * 1.3) % 2 ? 1 : 0.15;
+      lWhite.position.copy(liner.position); lWhite.position.y += 1; lWhite.material.opacity = (L.t * 1.1) % 1 < 0.08 ? 1 : 0;
+      if (u >= 1) L.wait = rnd(10, 22);
+    }
+    // a news helicopter circling the action
+    H.a += dt * 0.11; H.cx = damp(H.cx, _rp.x, 0.4, dt); H.cz = damp(H.cz, _rp.z, 0.4, dt);
+    heli.position.set(H.cx + Math.cos(H.a) * H.r, H.y + 3 * Math.sin(H.a * 2.3), H.cz + Math.sin(H.a) * H.r);
+    heli.rotation.set(0.12, -H.a + Math.PI, 0.18);
+    rotor.rotation.z += dt * 40; tailRotor.rotation.x += dt * 60;
+    hRed.material.opacity = Math.floor(TIME * 1.6) % 2 ? 1 : 0.1;
+  }
+  return { reset, step, update, crash };
+})();
 
 // ---------------------------------------------------------------- run state
 const GRAV = 32, JUMP_V = 10.2, BUFFER = 0.15, COYOTE = 0.1, SLIDE_T = 0.72, STAND_H = 1.72, SLIDE_H = 0.9, TURN_ZONE = 18, DANGER = 0.33, LOOK = 260, REVIVE = 150;
@@ -1505,6 +1629,7 @@ function step(dt) {
   if (!R.bestShown && save.best > 0 && R.score > save.best) { R.bestShown = true; msg('New best!'); }
   for (const h of r.hints) if (!h.shown && P.s > h.s - 30) { h.shown = true; showHint(h.k); }
   if ((R.misT -= dt) <= 0) { R.misT = 0.25; checkMissions(); }
+  EV.step();
 }
 function collide(px) {
   const r = P.run, h = P.slideT > 0 ? SLIDE_H : STAND_H;
@@ -1645,7 +1770,7 @@ function newWorld() {
   for (const r of [...W.runs]) releaseRun(r);
   W.pending.length = 0; W.flying.clear(); W.tutorial = save.runs < 2; W.nextDrop = 330; W.bestD = save.bestDist;
   const r = newRun(null, 0);
-  resetPlayer(r); resetRun(); extend(); trailReset();
+  resetPlayer(r); resetRun(); extend(); trailReset(); EV.reset();
   CAM.yaw = 0; AN.phase = 0;
 }
 function toMenu() {
@@ -1796,7 +1921,8 @@ function updateRunner(dt) {
   }
   const bot = botAnimate(dt, state);
   if (!bot) applyPose(o);
-  G_.body.rotation.x = bot ? (P.stT > 0 && state === 'run' ? -0.35 * smooth(P.stT / 0.55) : 0) : AN.deathRot;
+  G_.body.rotation.x = bot ? (P.stT > 0 && state === 'run' ? -0.35 * smooth(P.stT / 0.55) : 0) + 1.05 * AN.sl : AN.deathRot;
+  if (bot) G_.body.position.y = -0.12 * AN.sl;
   const rollT = state === 'run' ? clamp(-P.vx * 0.045, -0.3, 0.3) + clamp(wrapA(P.yaw - P.visYaw) * 0.55, -0.35, 0.35) : 0;
   AN.roll = damp(AN.roll, rollT, 12, dt); G_.body.rotation.z = AN.roll;
   const wfv = (R.carried || 0) / CAPS[save.up.strap];
@@ -1846,8 +1972,8 @@ function updateDrone(dt) {
   const fx = -Math.sin(P.visYaw), fz = -Math.cos(P.visYaw), rx = Math.cos(P.visYaw), rz = -Math.sin(P.visYaw);
   const over = state === 'dying' || state === 'over';
   if (state === 'menu' || state === 'boot') { tx = _rp.x - fx * 3.0 + rx * 1.7; tz = _rp.z - fz * 3.0 + rz * 1.7; ty = 2.8 + 0.15 * Math.sin(DR.t * 1.7); }
-  else if (over && (P.cause === 'caught' || R.deathT > 0.4)) { const yy = Math.max(_rp.y, -2); tx = _rp.x + fx * 2.4 + rx * 0.4; tz = _rp.z + fz * 2.4 + rz * 0.4; ty = yy + 2.4 + 0.1 * Math.sin(DR.t * 2); }
-  else { const tr = trailAt(droneDist(), P.dist, _rp.x, _rp.z); tx = tr.x - tr.dz * 1.4; tz = tr.z + tr.dx * 1.4; ty = 3.0 + 0.2 * Math.sin(DR.t * 2.3) + Math.max(0, P.y) * 0.3; }
+  else if (over && (P.cause === 'caught' || R.deathT > 0.4)) { const yy = Math.max(_rp.y, -2); tx = _rp.x + fx * 2.4 + rx * 0.4; tz = _rp.z + fz * 2.4 + rz * 0.4; ty = yy + 2.9 + 0.1 * Math.sin(DR.t * 2); }
+  else { const tr = trailAt(droneDist(), P.dist, _rp.x, _rp.z); tx = tr.x - tr.dz * 1.4; tz = tr.z + tr.dx * 1.4; ty = 4.7 + 0.2 * Math.sin(DR.t * 2.3) + Math.max(0, P.y) * 0.3; }
   const k = state === 'run' ? 5 : 2.5;
   _dv.copy(DR.pos);
   DR.pos.set(damp(DR.pos.x, tx, k, dt), damp(DR.pos.y, ty, k, dt), damp(DR.pos.z, tz, k, dt));
@@ -1895,6 +2021,7 @@ function visuals(dt) {
       else POOL.coin.put(c.i, c.wx, c.wy, c.wz, 0, 0.8, 0.8, 0.8);
     }
   }
+  EV.update(dt);
   FX.update(dt); DUST.update(dt);
   for (const p of IPool.all) p.flush();
   if (state === 'run' || state === 'dying' || state === 'paused') updateHUD(dt);
@@ -1947,7 +2074,7 @@ requestAnimationFrame(frame);
 
 if (DEBUG) {
   window.__grh = {
-    P, R, W, AN, CAM, DR, RIG: () => RIG, save, DBG, POOL, renderer, scene, camera, act, startRun, toMenu, die, showOver, revive, newWorld, extend, floorAt, droneDist, chaseRate, weightF, nextDrop, step, wpos,
+    P, R, W, AN, CAM, DR, EV, RIG: () => RIG, save, DBG, POOL, renderer, scene, camera, act, startRun, toMenu, die, showOver, revive, newWorld, extend, floorAt, droneDist, chaseRate, weightF, nextDrop, step, wpos,
     get state() { return state; }, set state(v) { state = v; },
     sim(n, dt = 1 / 60) { for (let i = 0; i < n; i++) tick(dt); renderer.render(scene, camera); },
     perf(n = 20) { const gl = renderer.getContext(), px = new Uint8Array(4); const f = () => { renderer.render(scene, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }; f(); const t = performance.now(); for (let i = 0; i < n; i++) f(); renderer.info.autoReset = false; renderer.info.reset(); renderer.render(scene, camera); const info = { ms: +((performance.now() - t) / n).toFixed(2), calls: renderer.info.render.calls, tris: renderer.info.render.triangles, programs: renderer.info.programs.length, px: [renderer.domElement.width, renderer.domElement.height] }; renderer.info.autoReset = true; return info; },
