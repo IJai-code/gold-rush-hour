@@ -156,6 +156,7 @@ setTimeout(function(){var b=document.getElementById('boot');if(b&&b.style.displa
 <script type="module">
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 // ---------------------------------------------------------------- utils
 const $ = id => document.getElementById(id);
@@ -1120,6 +1121,7 @@ function setOutfit(id) {
   if (RIG) { pos = RIG.root.position.clone(); rot = RIG.root.rotation.y; scene.remove(RIG.root); RIG.root.traverse(m => { if (m.isMesh && m.material !== GOLDM) m.geometry.dispose(); }); }
   RIG = buildRunner(o); scene.add(RIG.root);
   if (pos) { RIG.root.position.copy(pos); RIG.root.rotation.y = rot; }
+  attachBot(o);
 }
 
 // ---------------------------------------------------------------- animation (keyframed sprint cycle + layered poses)
@@ -1300,6 +1302,52 @@ class Sparks {
 const FX = new Sparks(400, true), DUST = new Sparks(260, false);
 function dust(x, y, z, n, spread = 1) { for (let i = 0; i < n; i++) DUST.emit(x + rnd(-0.3, 0.3), y + 0.05, z + rnd(-0.3, 0.3), rnd(-1.5, 1.5) * spread, rnd(0.4, 1.6), rnd(-1.5, 1.5) * spread, 0.72, 0.65, 0.58, 0.32, rnd(0.45, 0.9), rnd(0.35, 0.7), 1.5); }
 function burst(x, y, z, n, r, g, b, spd = 3, size = 0.22, life = 0.5) { for (let i = 0; i < n; i++) { const a = Math.random() * TAU, e = rnd(-0.3, 1); FX.emit(x, y, z, Math.cos(a) * spd * rnd(0.4, 1), e * spd, Math.sin(a) * spd * rnd(0.4, 1), r, g, b, 1, size * rnd(0.7, 1.3), life * rnd(0.7, 1.2), 6); } }
+
+// ---------------------------------------------------------------- the runner model: "RobotExpressive" by Tomás Laulhé (CC0), from the three.js examples
+const BOT = { gltf: null, model: null, mixer: null, acts: {}, cur: '', torso: null, main: [] };
+const botReady = new Promise(res => {
+  try { new GLTFLoader().load('robot.glb', g => { BOT.gltf = g; res(true); }, undefined, () => res(false)); } catch (e) { res(false); }
+  setTimeout(() => res(false), 9000);
+});
+function attachBot(o) {
+  if (!BOT.gltf) return;
+  if (!BOT.model) {
+    const m = BOT.gltf.scene;
+    m.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(m), k = 1.8 / (box.max.y - box.min.y);
+    m.scale.setScalar(k); m.rotation.y = Math.PI; m.position.y = -box.min.y * k;
+    m.traverse(c => {
+      if (c.isMesh) { c.castShadow = true; c.frustumCulled = false; c.material = c.material.clone(); if (c.material.name === 'Main') BOT.main.push(c.material); c.material.envMapIntensity = 0.6; }
+      if (c.isBone && c.name === 'Torso') BOT.torso = c;
+    });
+    BOT.model = m; BOT.mixer = new THREE.AnimationMixer(m);
+    for (const c of BOT.gltf.animations) BOT.acts[c.name] = BOT.mixer.clipAction(c);
+    for (const n of ['Jump', 'Death', 'Sitting', 'No', 'Wave']) { const a = BOT.acts[n]; if (a) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } }
+    BOT.cur = ''; botPlay('Idle', 0);
+  }
+  for (const mt of BOT.main) mt.color.setHex(o.hood).lerp(new THREE.Color(0xffffff), 0.15);
+  RIG.body.add(BOT.model);
+  RIG.body.add(RIG.bag); RIG.pelvis.visible = false;
+}
+function botPlay(name, fade = 0.15, ts = 1) {
+  const a = BOT.acts[name]; if (!a || BOT.cur === name) return;
+  a.reset(); a.setEffectiveTimeScale(ts); a.setEffectiveWeight(1); a.play();
+  const prev = BOT.acts[BOT.cur];
+  if (prev && fade > 0) a.crossFadeFrom(prev, fade, false); else if (prev) prev.stop();
+  BOT.cur = name;
+}
+const _bv = new THREE.Vector3();
+function botAnimate(dt, st) {
+  if (!BOT.model) return false;
+  if (st === 'menu' || st === 'boot') botPlay('Idle', 0.3);
+  else if (st === 'dying' || st === 'over') botPlay(P.cause === 'caught' ? 'No' : 'Death', 0.12, P.cause === 'caught' ? 1 : 1.6);
+  else if (P.slideT > 0) botPlay('Sitting', 0.08, 2.6);
+  else if (!P.ground) botPlay('Jump', 0.08, 1.7);
+  else { botPlay('Running', 0.12); BOT.acts.Running.timeScale = 1.05 + (P.speed - 13) * 0.035; }
+  BOT.mixer.update(st === 'paused' ? 0 : dt);
+  if (BOT.torso) { BOT.torso.getWorldPosition(_bv); RIG.body.worldToLocal(_bv); RIG.bag.position.set(_bv.x, _bv.y + 0.42, _bv.z + 0.34); }
+  return true;
+}
 
 // ---------------------------------------------------------------- run state
 const GRAV = 32, JUMP_V = 10.2, BUFFER = 0.15, COYOTE = 0.1, SLIDE_T = 0.72, STAND_H = 1.72, SLIDE_H = 0.9, TURN_ZONE = 18, DANGER = 0.33, LOOK = 260, REVIVE = 150;
@@ -1746,8 +1794,9 @@ function updateRunner(dt) {
     P.landK = damp(P.landK, 0, 9, dt);
     if (state === 'dying' || state === 'over') deathPose(o, dt);
   }
-  applyPose(o);
-  G_.body.rotation.x = AN.deathRot;
+  const bot = botAnimate(dt, state);
+  if (!bot) applyPose(o);
+  G_.body.rotation.x = bot ? (P.stT > 0 && state === 'run' ? -0.35 * smooth(P.stT / 0.55) : 0) : AN.deathRot;
   const rollT = state === 'run' ? clamp(-P.vx * 0.045, -0.3, 0.3) + clamp(wrapA(P.yaw - P.visYaw) * 0.55, -0.35, 0.35) : 0;
   AN.roll = damp(AN.roll, rollT, 12, dt); G_.body.rotation.z = AN.roll;
   const wfv = (R.carried || 0) / CAPS[save.up.strap];
@@ -1883,6 +1932,7 @@ function frame(now) {
 }
 
 // ---------------------------------------------------------------- boot
+await botReady;
 setOutfit(save.outfit);
 toMenu();
 visuals(1 / 60);

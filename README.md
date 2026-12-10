@@ -21,4 +21,6 @@ A rooftop runner for the browser. Grab gold, outrun the police drone, and bank y
 | Slide | ↓ or S | Swipe down |
 | Pause | Esc or P | Pause button |
 
-One `index.html` with no build step. Three.js loads from a CDN.
+`index.html` plus `robot.glb`, no build step. Three.js loads from a CDN.
+
+Runner model: "RobotExpressive" by Tomás Laulhé, CC0, from the three.js examples.
