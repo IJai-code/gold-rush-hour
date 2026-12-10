@@ -252,8 +252,8 @@ const SFX = (() => {
     comp.connect(ctx.destination);
     out = ctx.createGain(); out.gain.value = on ? 0.9 : 0; out.connect(comp);
     sfx = ctx.createGain(); sfx.connect(out);
-    musF = ctx.createBiquadFilter(); musF.type = 'lowpass'; musF.frequency.value = 900; musF.Q.value = 0.6;
-    mus = ctx.createGain(); mus.gain.value = 0.38; musF.connect(mus); mus.connect(out);
+    musF = ctx.createBiquadFilter(); musF.type = 'lowpass'; musF.frequency.value = 650; musF.Q.value = 2;
+    mus = ctx.createGain(); mus.gain.value = 0.4; musF.connect(mus); mus.connect(out);
     nb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     // wind bed
@@ -276,6 +276,8 @@ const SFX = (() => {
     document.addEventListener('visibilitychange', () => { if (!ctx) return; if (document.hidden) ctx.suspend().catch(() => { }); else if (on) ctx.resume().catch(() => { }); });
   }
   const ok = () => ctx && on && ctx.state === 'running';
+  let lastF = -1;
+  function setF() { const F = mode === 'run' ? Math.round(clamp(inten, 0, 1) * 20) / 20 : -1; if (F === lastF) return; lastF = F; musF.frequency.setTargetAtTime(F < 0 ? 650 : 1500 + F * 9000, ctx.currentTime, 0.18); musF.Q.setTargetAtTime(F < 0 ? 1.5 : 1.5 + F * 7, ctx.currentTime, 0.2); }
   function env(g, t, a, peak, d) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d); }
   function tone(type, f, t, a, d, vol, f2, dest) {
     const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f, t);
@@ -288,30 +290,42 @@ const SFX = (() => {
     const g = ctx.createGain(); env(g, t, 0.004, vol, dur); s.connect(fl); fl.connect(g); g.connect(dest || sfx);
     s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.05);
   }
-  // music: 118 bpm, A minor, four-bar loop. intensity adds layers.
-  const S16 = 60 / 118 / 4, ROOT = [33, 29, 36, 31], QUAL = [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 4, 7]];
+  // music: the original 108 bpm synthwave heist loop (Dm · Bb · Gm · A)
+  const S16 = 60 / 108 / 4, PROG = [[38, 62, 65, 69], [34, 58, 62, 65], [31, 58, 62, 67], [33, 57, 61, 64]];
   function sched() {
     if (!ok()) { if (ctx) nextT = ctx.currentTime + 0.05; return; }
+    if (nextT < ctx.currentTime - 0.2) nextT = ctx.currentTime + 0.02;
     while (nextT < ctx.currentTime + 0.12) { playStep(stepI, nextT); nextT += S16; stepI = (stepI + 1) & 63; }
   }
-  function playStep(i, t) {
+  function vca(t, a, peak, dec) { const g = ctx.createGain(); env(g, t, a, Math.max(0.0002, peak), dec); g.connect(musF); return g; }
+  function osc(type, f, t, dur, dest) { const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t); o.connect(dest); o.start(t); o.stop(t + dur + 0.05); return o; }
+  function nz(t, dur, dest) { const s = ctx.createBufferSource(); s.buffer = nb; s.loop = true; s.connect(dest); s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.05); }
+  function filt(type, f, q, dest) { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.connect(dest); return b; }
+  function playStep(step, t) {
     if (mode === 'off') return;
-    const bar = (i >> 4) & 3, s = i & 15, r = ROOT[bar], run = mode === 'run';
-    if (s % 4 === 0) { tone('sine', 150, t, 0.002, 0.16, run ? 0.55 : 0.32, 42, musF); }
-    if (s % 2 === 0) { const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain(); o.type = 'sawtooth'; o.frequency.value = mtof(r + (s % 8 === 6 ? 12 : 0)); f.type = 'lowpass'; f.frequency.value = run ? 520 + inten * 500 : 380; env(g, t, 0.004, run ? 0.16 : 0.1, S16 * 1.5); o.connect(f); f.connect(g); g.connect(musF); o.start(t); o.stop(t + S16 * 2); }
-    if (run && s % 4 === 2) noise(t, 0.035, 0.05, 'highpass', 7000, 0.7, 0, musF);
-    if (run && inten > 0.35 && (s === 4 || s === 12)) noise(t, 0.11, 0.12, 'bandpass', 1600, 0.7, 900, musF);
-    if (run && inten > 0.6 && s % 2 === 1) noise(t, 0.02, 0.025, 'highpass', 9000, 0.7, 0, musF);
-    if (s === 0 || (run && s === 10)) for (const iv of QUAL[bar]) tone('triangle', mtof(r + 36 + iv), t, 0.02, S16 * (s === 0 ? 6 : 3), 0.028, 0, musF);
-    if (run && inten > 0.5) { const q = QUAL[bar]; tone('square', mtof(r + 48 + q[s % 3] + (s > 7 ? 12 : 0)), t, 0.004, 0.07, 0.016, 0, musF); }
+    const bar = (step >> 4) & 3, s = step & 15, ch = PROG[bar], I = mode === 'run' ? 1 : 0, F = mode === 'run' ? clamp(inten, 0, 1) : 0;
+    if ((s & 1) === 0) { // octave-bouncing bass
+      const n = ch[0] + ((s & 2) ? 12 : 0), g = vca(t, 0.005, I ? 0.34 : 0.22, 0.2);
+      const lp = filt('lowpass', 300 + I * 500 + F * 1600, 6 + F * 6, g);
+      lp.frequency.setValueAtTime(lp.frequency.value * 3, t); lp.frequency.exponentialRampToValueAtTime(lp.frequency.value, t + 0.16);
+      osc('sawtooth', mtof(n), t, 0.24, lp); osc('sawtooth', mtof(n) * 1.006, t, 0.24, lp).detune.value = 7;
+    }
+    if ((I && (s & 3) === 0) || (!I && (s === 0 || s === 10))) { const g = vca(t, 0.002, I ? 0.9 : 0.45, 0.28); osc('sine', 150, t, 0.3, g).frequency.exponentialRampToValueAtTime(42, t + 0.12); }
+    if (I && (s === 4 || s === 12)) { nz(t, 0.2, filt('bandpass', 1800, 0.8, vca(t, 0.002, 0.32, 0.16))); osc('triangle', 210, t, 0.1, vca(t, 0.002, 0.18, 0.08)); }
+    if (I && ((s & 1) === 1 || F > 0.45)) { const acc = (s & 1) === 1 ? 1 : 0.5; nz(t, 0.12, filt('highpass', 8000, 0.7, vca(t, 0.001, 0.09 * acc + F * 0.05, 0.04 + ((s & 3) === 2 ? 0.06 : 0)))); }
+    if (F > 0.15) { const arp = [ch[1], ch[2], ch[3], ch[1] + 12, ch[2] + 12, ch[3], ch[2], ch[1] + 12]; osc('square', mtof(arp[s & 7] + 12), t, 0.16, filt('lowpass', 2200 + F * 3000, 3, vca(t, 0.004, 0.06 + F * 0.07, 0.12))); }
+    if (s === 0) for (let i = 1; i < 4; i++) {
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.045, t + 0.4); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.3); g.connect(musF);
+      const lp = filt('lowpass', 1200, 0.5, g); osc('triangle', mtof(ch[i] - 12), t, 2.4, lp); osc('sawtooth', mtof(ch[i]), t, 2.4, lp).detune.value = -8;
+    }
   }
   return {
     init,
     get on() { return on; },
     toggle() { on = !on; save.sound = on; persist(); if (ctx) { out.gain.setTargetAtTime(on ? 0.9 : 0, ctx.currentTime, 0.05); if (on) ctx.resume().catch(() => { }); } return on; },
-    mode(m) { mode = m; if (!ctx) return; musF.frequency.setTargetAtTime(m === 'run' ? 12000 : 900, ctx.currentTime, 0.4); },
-    intensity(v) { inten = v; },
-    live(drone, siren, wind) { if (!ctx) return; const t = ctx.currentTime; droneG.gain.setTargetAtTime(drone * 0.2, t, 0.12); sirenG.gain.setTargetAtTime(siren * 0.045, t, 0.15); windG.gain.setTargetAtTime(wind * 0.07, t, 0.3); windF.frequency.setTargetAtTime(250 + wind * 600, t, 0.3); },
+    mode(m) { mode = m; if (ctx) setF(); },
+    intensity(v) { inten = v; if (ctx) setF(); },
+    live(drone, siren, wind) { if (!ctx) return; const t = ctx.currentTime; droneG.gain.setTargetAtTime(drone * 0.09, t, 0.12); sirenG.gain.setTargetAtTime(siren * 0.025, t, 0.15); windG.gain.setTargetAtTime(wind * 0.07, t, 0.3); windF.frequency.setTargetAtTime(250 + wind * 600, t, 0.3); },
     coin(n, wf) { if (!ok()) return; const t = ctx.currentTime, sc = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24], f = 1046 * Math.pow(2, sc[Math.min(n, 10)] / 12) * (1 - 0.1 * clamp(wf, 0, 1)); tone('sine', f, t, 0.003, 0.14, 0.1); tone('sine', f * 2.01, t, 0.003, 0.07, 0.03); },
     step(wf) { if (!ok()) return; const t = ctx.currentTime; tone('sine', 95, t, 0.002, 0.06, 0.05 + 0.05 * wf, 48); noise(t, 0.035, 0.025, 'lowpass', 900); },
     jump() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.18, 0.09, 'bandpass', 500, 1.2, 1800); },
@@ -700,6 +714,34 @@ const traffic = (() => {
   }
   return { update };
 })();
+
+// ---------------------------------------------------------------- the city below: instanced blocks on the street grid, recycled around the camera
+const city = (() => {
+  const R = 7, PER = 4, N = (2 * R + 1) ** 2 * PER, meshes = M.fac.map(m => { const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), m, Math.ceil(N / 2)); im.frustumCulled = false; im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(im.count * 3).fill(1), 3); scene.add(im); return im; });
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
+  let lx = 1e9, lz = 1e9;
+  const hash = (a, b, c) => { let h = (a * 374761393 + b * 668265263 + c * 2147483647) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  function update(cx, cz) {
+    const gx = Math.floor(cx / 60), gz = Math.floor(cz / 60); if (gx === lx && gz === lz) return; lx = gx; lz = gz;
+    const n = [0, 0, 0];
+    for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) {
+      const X = gx + i, Z = gz + j;
+      for (let k = 0; k < PER; k++) {
+        const h0 = hash(X, Z, k), h1 = hash(Z, X, k + 9), h2 = hash(X + k, Z - k, 3);
+        if (h2 < 0.12) continue; // the odd empty lot
+        const w = 16 + h0 * 6, d = 16 + h1 * 6, top = -40 + 8 + Math.pow(h2, 1.6) * 30;
+        const bx = X * 60 + 12 + (k & 1) * 24 + 12, bz = Z * 60 + 12 + (k >> 1) * 24 + 12;
+        const t = Math.floor(h1 * 3), im = meshes[t], idx = n[t]++;
+        if (idx >= im.count) continue;
+        v.set(bx, (top - 42) / 2, bz); sc.set(w, top + 42, d); m4.compose(v, q, sc); im.setMatrixAt(idx, m4);
+        col.setRGB(0.72 + h0 * 0.25, 0.7 + h1 * 0.22, 0.68 + h2 * 0.2); im.setColorAt(idx, col);
+      }
+    }
+    meshes.forEach((im, t) => { for (let i = n[t]; i < im.count; i++) im.setMatrixAt(i, ZERO_M); im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; });
+  }
+  return { update };
+})();
+
 
 // ---------------------------------------------------------------- prop geometry (merged, vertex coloured: one draw call per type)
 function part(geo, hex, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
@@ -1100,8 +1142,8 @@ const POSES = {
 };
 // sprint gait keys over one stride, phase 0 = this foot strikes
 const RK = [0, 0.12, 0.3, 0.5, 0.72, 0.9, 1];
-const HIPK = [0.38, 0.05, -0.42, 0.0, 1.0, 0.72, 0.38];
-const KNEEK = [0.22, 0.62, 0.35, 1.95, 1.35, 0.42, 0.22];
+const HIPK = [0.42, 0.02, -0.5, 0.15, 1.22, 0.85, 0.42];
+const KNEEK = [0.25, 0.7, 0.45, 2.15, 1.55, 0.45, 0.25];
 const ANKK = [0.05, 0.18, -0.6, -0.35, 0.12, 0.18, 0.05];
 function cyc(V, p) {
   p -= Math.floor(p); let i = 0; while (i < RK.length - 2 && p >= RK[i + 1]) i++;
@@ -1120,9 +1162,9 @@ function runPose(o, p, k) {
   o.pp = -0.08; o.pyaw = -0.15 * Math.sin(TAU * (p - 0.55)); o.pr = 0.04 * Math.sin(TAU * p);
   o.sp = -(0.2 + 0.1 * k) + 0.03 * bob; o.syaw = -1.6 * o.pyaw; o.sr = -o.pr * 0.8;
   o.hp = -o.sp * 0.7 + 0.04; o.hy = -(o.pyaw + o.syaw) * 0.8;
-  const A = 0.65 + 0.35 * k, aL = Math.cos(TAU * (p - 0.35)), aR = Math.cos(TAU * (p - 0.85));
+  const A = 0.8 + 0.3 * k, aL = Math.cos(TAU * (p - 0.35)), aR = Math.cos(TAU * (p - 0.85));
   o.ls = 0.12 + A * aL; o.rs = 0.12 + A * aR;
-  o.le = 1.25 + 0.35 * Math.max(0, aL) + 0.1 * k; o.re = 1.25 + 0.35 * Math.max(0, aR) + 0.1 * k;
+  o.le = 1.45 + 0.3 * Math.max(0, aL) + 0.1 * k; o.re = 1.45 + 0.3 * Math.max(0, aR) + 0.1 * k;
   o.lsz = 0.14 - 0.08 * aL; o.rsz = 0.14 - 0.08 * aR;
 }
 function idlePose(o, t) {
@@ -1130,7 +1172,7 @@ function idlePose(o, t) {
   const br = Math.sin(t * 1.7);
   o.py = -0.015 + 0.004 * br; o.sp = -0.04 + 0.012 * br; o.hp = 0.02; o.hy = 0.35 * Math.sin(t * 0.37) * Math.sin(t * 0.21);
   o.lh = 0.06; o.rh = -0.08; o.lk = 0.1; o.rk = 0.16; o.lhz = 0.07; o.rhz = 0.09; o.la = -0.04; o.ra = 0.06; o.pr = 0.03;
-  o.ls = 0.06; o.rs = 0.1; o.le = 0.28; o.re = 0.22; o.lsz = 0.13; o.rsz = 0.13;
+  o.ls = 0.12 + 0.02 * br; o.rs = 0.18; o.le = 0.45; o.re = 0.38; o.lsz = 0.2; o.rsz = 0.18;
 }
 const AN = { phase: 0, air: 0, sl: 0, lead: 1, bagP: 0, bagPv: 0, bagR: 0, bagRv: 0, bagS: 0.5, t: 0, lastHalf: 0, roll: 0, deathRot: 0 };
 const PZ = { a: pose(), b: pose(), c: pose(), m: pose() };
@@ -1273,7 +1315,7 @@ function resetPlayer(r) {
   Object.assign(P, { run: r, s: 0, x: 0, vx: 0, lane: 1, prevLane: 1, y: 0, vy: 0, ground: true, coyote: 0, bufJ: 0, bufS: 0, slideT: 0, turnQ: 0, yaw: 0, visYaw: 0, speed: 0, dist: 0, stT: 0, slowT: 0, landK: 0, inv: 0, dead: false, cause: '', kb: 0 });
 }
 function resetRun() {
-  Object.assign(R, { t: 0, score: 0, carried: 0, banked: 0, coins: 0, jumps: 0, slides: 0, turns: 0, carryMax: 0, cleanFrom: 0, cleanMax: 0, powers: 0, magnetT: 0, featherT: 0, magnetMax: 1, featherMax: 1, chase: 0.16, revives: 0, streak: 0, lastCoin: -9, deathT: 0, lost: 0, bestShown: false, warned: false, misT: 0, blinkT: 0, finalized: false, caughtBy: '' });
+  Object.assign(R, { t: 0, score: 0, carried: 0, banked: 0, coins: 0, jumps: 0, slides: 0, turns: 0, carryMax: 0, cleanFrom: 0, cleanMax: 0, powers: 0, magnetT: 0, featherT: 0, magnetMax: 1, featherMax: 1, chase: 0.55, revives: 0, streak: 0, lastCoin: -9, deathT: 0, lost: 0, bestShown: false, warned: false, misT: 0, blinkT: 0, finalized: false, caughtBy: '' });
   AN.deathRot = 0; AN.air = 0; AN.sl = 0; AN.roll = 0;
 }
 function extend() {
@@ -1689,7 +1731,7 @@ function updateRunner(dt) {
   if (state === 'menu' || state === 'boot') idlePose(o, AN.t);
   else {
     const k = clamp((P.speed - 13) / 12, 0, 1), ph0 = AN.phase;
-    AN.phase += dt * (1.35 + 0.055 * P.speed) * (P.ground ? 1 : 0.35) * (state === 'run' || P.cause === 'fall' || P.cause === 'missed' ? 1 : 0.2);
+    AN.phase += dt * (1.95 + 0.05 * P.speed) * (P.ground ? 1 : 0.35) * (state === 'run' || P.cause === 'fall' || P.cause === 'missed' ? 1 : 0.2);
     if (state === 'run' && P.ground && P.slideT <= 0 && Math.floor(AN.phase * 2) !== Math.floor(ph0 * 2)) footstep();
     runPose(o, AN.phase, k);
     AN.air = damp(AN.air, P.ground ? 0 : 1, P.ground ? 22 : 14, dt);
@@ -1725,8 +1767,8 @@ function updateCamera(dt) {
   const tgt = state === 'menu' || state === 'boot' ? 0 : 1;
   CAM.blend = damp(CAM.blend, tgt, 2.4, dt); if (Math.abs(CAM.blend - tgt) < 0.002) CAM.blend = tgt;
   const b = smooth(CAM.blend); CAM.orbit += dt * 0.15;
-  let ang = CAM.yaw + Math.PI, dist = 6.3 + port * 2.8, camY = 3.45 + port * 1.6 + 0.5 * Math.max(P.y, -0.5);
-  let ahead = 8, lookY = 1.0 + 0.35 * Math.max(P.y, -30);
+  let ang = CAM.yaw + Math.PI, dist = 4.9 + port * 2.2, camY = 2.75 + port * 1.3 + 0.5 * Math.max(P.y, -0.5);
+  let ahead = 7, lookY = 1.15 + 0.35 * Math.max(P.y, -30);
   if (state === 'dying' || state === 'over') {
     const t = smooth(R.deathT / 1.2);
     if (P.cause === 'caught') { ang += t * 2.3; dist = lerp(dist, 5.0, t); camY = lerp(camY, 2.3, t); ahead = lerp(8, 0, t); lookY = lerp(lookY, 1.5, t); }
@@ -1735,7 +1777,7 @@ function updateCamera(dt) {
   }
   const mAng = P.visYaw + Math.sin(CAM.orbit) * 0.55, A = mAng + wrapA(ang - mAng) * b;
   const D = lerp(4.3 + port * 2.4, dist, b), Y = lerp(rp.y + 1.5 + port * 0.5, camY, b);
-  const rx = Math.cos(CAM.yaw), rz = -Math.sin(CAM.yaw), lat = -P.x * 0.3 * b, fx = -Math.sin(A), fz = -Math.cos(A);
+  const rx = Math.cos(CAM.yaw), rz = -Math.sin(CAM.yaw), lat = -P.x * 0.45 * b, fx = -Math.sin(A), fz = -Math.cos(A);
   camera.position.set(rp.x + fx * D + rx * lat, Y, rp.z + fz * D + rz * lat);
   const lfx = -Math.sin(CAM.yaw), lfz = -Math.cos(CAM.yaw);
   CAM.look.set(lerp(rp.x, rp.x + lfx * ahead + rx * lat, b), lerp(rp.y + 1.15, lookY, b), lerp(rp.z, rp.z + lfz * ahead + rz * lat, b));
@@ -1793,7 +1835,7 @@ function visuals(dt) {
   for (const s of skylines) s.position.set(camera.position.x, 70, camera.position.z);
   ground.position.set(camera.position.x, -42, camera.position.z);
   sunFollow(_rp);
-  traffic.update(dt, camera.position.x, camera.position.z);
+  traffic.update(dt, camera.position.x, camera.position.z); city.update(camera.position.x, camera.position.z);
   for (const p of W.picks) if (!p.taken) p.pool.put(p.i, p.wx, 1.15 + 0.15 * Math.sin(TIME * 3 + p.s), p.wz, p.yaw + TIME * 2.2);
   if (W.flying.size) {
     const kk = 1 - Math.exp(-13 * dt);
