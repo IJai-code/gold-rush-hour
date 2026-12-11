@@ -139,6 +139,8 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .sw{width:36px;height:36px;flex:none;border:3px solid var(--ink);transform:rotate(-4deg)}
 #boot{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#1c1520;color:var(--gold);font:400 18px var(--disp);letter-spacing:.2em;z-index:9;text-align:center;padding:20px;line-height:1.6}
 @media (max-width:600px){#score{font-size:32px}#bag{font-size:23px}#hudR{top:calc(62px + env(safe-area-inset-top))}#msg{font-size:30px}.pow{width:96px}.big{font-size:44px}#wbar,#dtrack{width:124px}}
+@media (min-aspect-ratio:23/20) and (min-width:760px){#menu{align-items:flex-start;padding-left:calc(5vw + env(safe-area-inset-left))}.title{text-align:left;transform:rotate(-3deg);transform-origin:0 0}.mbot{width:min(400px,42vw)}}
+@media (max-aspect-ratio:1/1){.mbot{gap:9px}.card{padding:9px 14px 8px}.stats b{font-size:18px}}
 @media (max-height:560px){.title p{display:none}.card{display:none}}
 </style>
 </head>
@@ -295,12 +297,12 @@ const SFX = (() => {
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     try { ctx = new AC(); } catch (e) { ctx = null; return; }
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -12; comp.knee.value = 10; comp.ratio.value = 5; comp.attack.value = 0.003; comp.release.value = 0.2;
+    comp.threshold.value = -6; comp.knee.value = 8; comp.ratio.value = 3; comp.attack.value = 0.003; comp.release.value = 0.2;
     comp.connect(ctx.destination);
     out = ctx.createGain(); out.gain.value = on ? 0.9 : 0; out.connect(comp);
-    sfx = ctx.createGain(); sfx.connect(out);
-    musF = ctx.createBiquadFilter(); musF.type = 'lowpass'; musF.frequency.value = 650; musF.Q.value = 2;
-    mus = ctx.createGain(); mus.gain.value = 0.4; musF.connect(mus); mus.connect(out);
+    sfx = ctx.createGain(); sfx.gain.value = 0.72; sfx.connect(out);
+    musF = ctx.createBiquadFilter(); musF.type = 'lowpass'; musF.frequency.value = 1600; musF.Q.value = 1.2;
+    mus = ctx.createGain(); mus.gain.value = 0.62; musF.connect(mus); mus.connect(out);
     nb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     // wind bed
@@ -324,7 +326,7 @@ const SFX = (() => {
   }
   const ok = () => ctx && on && ctx.state === 'running';
   let lastF = -1;
-  function setF() { const F = mode === 'run' ? Math.round(clamp(inten, 0, 1) * 20) / 20 : -1; if (F === lastF) return; lastF = F; musF.frequency.setTargetAtTime(F < 0 ? 650 : 1500 + F * 9000, ctx.currentTime, 0.18); musF.Q.setTargetAtTime(F < 0 ? 1.5 : 1.5 + F * 7, ctx.currentTime, 0.2); }
+  function setF() { const F = mode === 'run' ? Math.round(clamp(inten, 0, 1) * 20) / 20 : -1; if (F === lastF) return; lastF = F; musF.frequency.setTargetAtTime(F < 0 ? 1600 : 2600 + F * 9000, ctx.currentTime, 0.18); musF.Q.setTargetAtTime(F < 0 ? 1.2 : 1.2 + F * 5, ctx.currentTime, 0.2); }
   function env(g, t, a, peak, d) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d); }
   function tone(type, f, t, a, d, vol, f2, dest) {
     const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f, t);
@@ -372,7 +374,7 @@ const SFX = (() => {
     toggle() { on = !on; save.sound = on; persist(); if (ctx) { out.gain.setTargetAtTime(on ? 0.9 : 0, ctx.currentTime, 0.05); if (on) ctx.resume().catch(() => { }); } return on; },
     mode(m) { mode = m; if (ctx) setF(); },
     intensity(v) { inten = v; if (ctx) setF(); },
-    live(drone, siren, wind) { if (!ctx) return; const t = ctx.currentTime; droneG.gain.setTargetAtTime(drone * 0.09, t, 0.12); sirenG.gain.setTargetAtTime(siren * 0.025, t, 0.15); windG.gain.setTargetAtTime(wind * 0.07, t, 0.3); windF.frequency.setTargetAtTime(250 + wind * 600, t, 0.3); },
+    live(drone, siren, wind) { if (!ctx) return; const t = ctx.currentTime; droneG.gain.setTargetAtTime(drone * 0.055, t, 0.12); sirenG.gain.setTargetAtTime(siren * 0.02, t, 0.15); windG.gain.setTargetAtTime(wind * 0.035, t, 0.3); windF.frequency.setTargetAtTime(250 + wind * 600, t, 0.3); },
     coin(n, wf) { if (!ok()) return; const t = ctx.currentTime, sc = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24], f = 1046 * Math.pow(2, sc[Math.min(n, 10)] / 12) * (1 - 0.1 * clamp(wf, 0, 1)); tone('sine', f, t, 0.003, 0.14, 0.1); tone('sine', f * 2.01, t, 0.003, 0.07, 0.03); },
     step(wf) { if (!ok()) return; const t = ctx.currentTime; tone('sine', 95, t, 0.002, 0.06, 0.05 + 0.05 * wf, 48); noise(t, 0.035, 0.025, 'lowpass', 900); },
     jump() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.18, 0.09, 'bandpass', 500, 1.2, 1800); },
@@ -444,7 +446,7 @@ scene.fog = new THREE.FogExp2(FOG_COL, 0.0058);
 const hemi = new THREE.HemisphereLight(0xa7b4e6, 0x8a5a48, 0.55);
 const sun = new THREE.DirectionalLight(0xffc28a, 2.9);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.mapSize.set(qi >= 2 ? 512 : 1024, qi >= 2 ? 512 : 1024);
 { const c = sun.shadow.camera; c.left = -15; c.right = 15; c.top = 15; c.bottom = -15; c.near = 1; c.far = 90; }
 sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
 scene.add(hemi, sun, sun.target);
@@ -1766,7 +1768,7 @@ const EV = (() => {
     CR.on = false; CR.rest = false; CR.phase = ''; plane.visible = false; shadow.visible = false;
     if (warnRing.i >= 0) { POOL.ring.release(warnRing.i); warnRing.i = -1; }
     fireLight.intensity = 0; DEB.reset();
-    CR.next = save.runs < 2 ? 520 : 300;
+    CR.next = save.runs < 2 ? 420 : 230;
     JT.next = rnd(26, 44);
   }
   function clearNear(r, s0, s1) {
@@ -2083,10 +2085,10 @@ const SP = (() => {
   ]), M.prop); bbFrame.castShadow = true; bb.add(bbFrame);
   const bbFace = new THREE.Mesh(new THREE.PlaneGeometry(9, 3.4), new THREE.MeshStandardMaterial({ map: adTex, emissiveMap: adTex, emissive: 0xffffff, emissiveIntensity: 0.6, roughness: 0.6 }));
   bbFace.position.set(0, 2.95, 0.04); bb.add(bbFace);
-  const bbLamp = new THREE.PointLight(0xfff0c8, 0, 14, 1.8); bbLamp.position.set(0, 5.4, 1.6); bb.add(bbLamp);
+  const bbLamp = { intensity: 0 }; // lit by its emissive face instead of a real light
   const BB = { on: false, t: 0, r: null, s: 0, side: 1, fall: -1, ob: null };
   // ---- gas main: the roof splits and a column of fire erupts in one lane
-  const fireLight = new THREE.PointLight(0xff7a2a, 0, 26, 1.6); scene.add(fireLight);
+  const fireLight = { intensity: 0, position: new THREE.Vector3() };
   const GM = { on: false, r: null, s: 0, x: 0, t: 0, lit: false, ring: -1 };
   // ---- storm and fireworks
   const flash = document.createElement('div');
@@ -2208,7 +2210,7 @@ const SP = (() => {
   }
   function reset() {
     BB.on = false; bb.visible = false; bbLamp.intensity = 0; GM.on = false; if (GM.ring >= 0) { POOL.ring.release(GM.ring); GM.ring = -1; }
-    nextAt = save.runs < 2 ? 330 : 190; milestone = 500; fw.length = 0; ST.next = rnd(12, 22);
+    nextAt = save.runs < 2 ? 170 : 95; milestone = 500; fw.length = 0; ST.next = rnd(12, 22);
   }
   function step() {
     if (state !== 'run' || P.sw) return;
@@ -2792,7 +2794,7 @@ function updateCamera(dt) {
   AN.swCam = damp(AN.swCam, P.sw ? 1 : 0, P.sw ? 16 : 5, dt);
   if (AN.swCam > 0.005) { dist += 2.6 * AN.swCam; camY += 1.0 * AN.swCam; ahead += 2.5 * AN.swCam; lookY += 0.6 * AN.swCam; }
   const mAng = P.visYaw + Math.sin(CAM.orbit) * 0.55, A = mAng + wrapA(ang - mAng) * b;
-  const D = lerp(4.3 + port * 1.6, dist, b), Y = lerp(rp.y + 1.5 + port * 0.4, camY, b);
+  const D = lerp(4.3 + port * 2.6, dist, b), Y = lerp(rp.y + 1.5 + port * 0.4, camY, b);
   const rx = Math.cos(CAM.yaw), rz = -Math.sin(CAM.yaw), lat = -P.x * 0.45 * b, fx = -Math.sin(A), fz = -Math.cos(A);
   camera.position.set(rp.x + fx * D + rx * lat, Y, rp.z + fz * D + rz * lat);
   if (state === 'run' || state === 'dying') {
@@ -2804,7 +2806,8 @@ function updateCamera(dt) {
     }
   }
   const lfx = -Math.sin(CAM.yaw), lfz = -Math.cos(CAM.yaw);
-  CAM.look.set(lerp(rp.x, rp.x + lfx * ahead + rx * lat, b), lerp(rp.y + 1.15, lookY, b), lerp(rp.z, rp.z + lfz * ahead + rz * lat, b));
+  const side = (1 - b) * (camera.aspect > 1.15 ? 1.5 : 0), mx = Math.cos(A) * side, mz = -Math.sin(A) * side;
+  CAM.look.set(lerp(rp.x + mx, rp.x + lfx * ahead + rx * lat, b), lerp(rp.y + 1.15 - port * 1.7, lookY, b), lerp(rp.z + mz, rp.z + lfz * ahead + rz * lat, b));
   CAM.shake = Math.max(0, CAM.shake - dt * 1.7);
   const s2 = CAM.shake * CAM.shake;
   if (s2 > 0.0001) { camera.position.x += (Math.random() - 0.5) * s2 * 0.5; camera.position.y += (Math.random() - 0.5) * s2 * 0.4; camera.position.z += (Math.random() - 0.5) * s2 * 0.5; }
@@ -2957,9 +2960,9 @@ const fpsWin = [];
 function quality(dt) {
   if (state !== 'run' || R.t < 3 || qi >= 3) { fpsWin.length = 0; return; }
   fpsWin.push(dt);
-  if (fpsWin.length >= 120) {
-    const s = fpsWin.slice().sort((a, b) => a - b), med = s[60]; fpsWin.length = 0;
-    if (med > 1 / 48) { qi++; save.q = qi; persist(); resize(); }
+  if (fpsWin.length >= 90) {
+    const s = fpsWin.slice().sort((a, b) => a - b), med = s[45]; fpsWin.length = 0;
+    if (med > 1 / 52) { qi++; save.q = qi; persist(); resize(); if (qi >= 2 && sun.shadow.mapSize.x > 512) { sun.shadow.mapSize.set(512, 512); sun.shadow.map?.dispose(); sun.shadow.map = null; } }
   }
 }
 function frame(now) {
@@ -2981,7 +2984,11 @@ visuals(1 / 60);
 { // compile every shader (including shadow variants) now, so nothing compiles mid-run
   const counts = IPool.all.map(p => p.mesh.count);
   IPool.all.forEach(p => { if (!p.mesh.count) p.mesh.count = 1; });
+  const hidden = []; scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } }); // set pieces too, so none stalls on first sight
+  const fc = []; scene.traverse(o => { if (o.isMesh || o.isLine || o.isPoints) { fc.push([o, o.frustumCulled]); o.frustumCulled = false; } });
   renderer.compile(scene, camera); renderer.render(scene, camera);
+  scene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) for (const k of ['map', 'emissiveMap']) if (m[k]) renderer.initTexture(m[k]); });
+  hidden.forEach(o => { o.visible = false; }); fc.forEach(([o, f]) => { o.frustumCulled = f; });
   IPool.all.forEach((p, i) => { p.mesh.count = counts[i]; });
 }
 $('boot').style.display = 'none'; window.__grhReady = true;
