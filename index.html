@@ -104,7 +104,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   -webkit-mask:linear-gradient(#000 0 0) top/100% calc(100% - 9px) no-repeat,conic-gradient(from 135deg at top,#000 90deg,transparent 0) bottom/18px 9px repeat-x;
           mask:linear-gradient(#000 0 0) top/100% calc(100% - 9px) no-repeat,conic-gradient(from 135deg at top,#000 90deg,transparent 0) bottom/18px 9px repeat-x}
 @keyframes stamp{0%{transform:rotate(-9deg) scale(2.2);opacity:0}60%{transform:rotate(-9deg) scale(.94);opacity:1}100%{transform:rotate(-9deg) scale(1)}}
-.sheet h2{display:table;margin:4px auto 18px;font:400 32px/1 var(--disp);color:var(--red);border:4px solid var(--red);padding:6px 14px 3px;transform:rotate(-9deg);animation:stamp .35s cubic-bezier(.2,.9,.3,1) both;mix-blend-mode:multiply}
+.sheet h2{display:table;max-width:94%;text-align:center;margin:4px auto 18px;font:400 clamp(22px,7vw,30px)/1 var(--disp);color:var(--red);border:4px solid var(--red);padding:6px 14px 3px;transform:rotate(-9deg);animation:stamp .35s cubic-bezier(.2,.9,.3,1) both;mix-blend-mode:multiply}
 #pause .sheet h2,#shop .sheet h2{color:var(--ink);border-color:var(--ink);animation:none;transform:rotate(-3deg)}
 .sub{text-align:center;font:700 15px var(--ui);letter-spacing:.06em;opacity:.7;margin-top:10px}
 .big{font:400 54px/1 var(--disp);text-align:center;margin-top:12px}
@@ -1110,7 +1110,7 @@ const POOL = {
 const LANE = 2.3, LANES = [-LANE, 0, LANE], PATH_W = 8.6, HALF = PATH_W / 2, GRID = 2.3;
 const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 const yawOf = d => -d * Math.PI / 2;
-const speedAt = d => 13 + 12 * (1 - Math.exp(-d / 2200));
+const speedAt = d => 17 + 15 * (1 - Math.exp(-d / 1900));
 const difficulty = d => clamp(d / 3200, 0, 1);
 const BLOCKS = {
   ac: { pool: 'ac', hw: 0.95, hd: 0.9, h: 1.72 }, tank: { pool: 'tank', hw: 0.95, hd: 0.95, h: 3.5 },
@@ -1630,7 +1630,7 @@ function attachBot(o) {
     m.scale.setScalar(k); m.rotation.y = Math.PI; m.position.y = -box.min.y * k;
     m.traverse(c => {
       if (c.isMesh) { c.castShadow = true; c.frustumCulled = false; c.material = c.material.clone(); if (c.material.name === 'Main') BOT.main.push(c.material); c.material.envMapIntensity = 0.6; }
-      if (c.isBone && c.name === 'Torso') BOT.torso = c;
+      if (c.isBone && /^Torso/.test(c.name) && !BOT.torso) BOT.torso = c; // the loader renames it Torso_1
     });
     BOT.model = m; BOT.mixer = new THREE.AnimationMixer(m);
     for (const c of BOT.gltf.animations) BOT.acts[c.name] = BOT.mixer.clipAction(c);
@@ -1655,9 +1655,9 @@ function botAnimate(dt, st) {
   else if (st === 'dying' || st === 'over') botPlay(P.cause === 'caught' ? 'No' : 'Death', 0.12, P.cause === 'caught' ? 1 : 1.6);
   else if (P.slideT > 0) botPlay('Sitting', 0.08, 2.6);
   else if (!P.ground) botPlay('Jump', 0.08, 1.7);
-  else { botPlay('Running', 0.12); BOT.acts.Running.timeScale = 1.05 + (P.speed - 13) * 0.035; }
+  else { botPlay('Running', 0.12); BOT.acts.Running.timeScale = 1.1 + (P.speed - 15) * 0.032; }
   BOT.mixer.update(st === 'paused' ? 0 : dt);
-  if (BOT.torso) { BOT.torso.getWorldPosition(_bv); RIG.body.worldToLocal(_bv); RIG.bag.position.set(_bv.x, _bv.y + 0.92, _bv.z + 0.22); }
+  if (BOT.torso) { BOT.torso.getWorldPosition(_bv); RIG.body.worldToLocal(_bv); RIG.bag.position.set(_bv.x, _bv.y + 0.2, _bv.z + 0.3); }
   return true;
 }
 
@@ -2222,7 +2222,19 @@ const SP = (() => {
     const tries = chance(0.5) ? [startBillboard, startGas] : [startGas, startBillboard];
     nextAt = P.dist + (tries[0]() || tries[1]() ? rnd(180, 300) : 30);
   }
-  function update(dt) { updateBillboard(dt); updateGas(dt); updateStorm(dt); updateFireworks(dt); }
+  // wind streaks past the runner once the pace picks up
+  let streakAcc = 0;
+  function updateStreaks(dt) {
+    if (state !== 'run' || P.sw) return;
+    const k = clamp((P.speed + P.dash - 19) / 10, 0, 1); if (k <= 0) return;
+    streakAcc += dt * 70 * k; const r = P.run, D = DIRS[r.d];
+    while (streakAcc >= 1) { streakAcc -= 1;
+      const side = chance(0.5) ? 1 : -1; wpos(r, P.s + rnd(4, 16), P.x + side * rnd(1.3, 4.2), _w);
+      const v = -(P.speed * rnd(1.4, 2));
+      FX.emit(_w.x, P.y + rnd(0.3, 3.2), _w.z, D[0] * v, 0, D[1] * v, 1, 0.93, 0.8, 0.22 * k, rnd(0.07, 0.12), rnd(0.18, 0.3), 0);
+    }
+  }
+  function update(dt) { updateBillboard(dt); updateGas(dt); updateStorm(dt); updateFireworks(dt); updateStreaks(dt); }
   return { reset, step, update, billboard: BB, gas: GM, strike, fireworks, startBillboard, startGas };
 })();
 
@@ -2332,7 +2344,7 @@ function step(dt) {
   const r = P.run;
   R.t += dt;
   if (P.sw) { swingStep(dt); return; }
-  const tgt = speedAt(P.dist) * (P.slowT > 0 ? 0.8 : 1);
+  const tgt = speedAt(P.dist) * (P.slowT > 0 ? 0.8 : 1) * (1 - 0.28 * Math.min(weightF(), 1.15) / 1.15);
   P.speed = P.speed < tgt ? Math.min(tgt, P.speed + dt * (R.t < 1.5 ? 16 : 30)) : Math.max(tgt, P.speed - dt * 25);
   P.dash = damp(P.dash, 0, 1.7, dt);
   P.s += (P.speed + P.dash) * dt;
@@ -2822,7 +2834,7 @@ function updateCamera(dt) {
     camera.position.z += Math.cos(TIME * 43) * 0.15 * q;
     camera.rotateZ(Math.sin(TIME * 37) * 0.022 * q);
   }
-  const fovT = (state === 'menu' ? 50 : 60 + (P.speed - 13) * 0.42) + port * 9;
+  const fovT = (state === 'menu' ? 50 : 60 + clamp(P.speed - 15, 0, 18) * 0.5 + P.dash * 0.6) + port * 9;
   CAM.fov = damp(CAM.fov, fovT, 3, dt);
   if (Math.abs(camera.fov - CAM.fov) > 0.01) { camera.fov = CAM.fov; camera.updateProjectionMatrix(); ptScale = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)); }
 }
