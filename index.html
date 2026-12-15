@@ -138,6 +138,13 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .buy:disabled{background:rgba(20,16,23,.12);color:rgba(20,16,23,.45);box-shadow:none;cursor:default}
 .sw{width:36px;height:36px;flex:none;border:3px solid var(--ink);transform:rotate(-4deg)}
 #boot{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#1c1520;color:var(--gold);font:400 18px var(--disp);letter-spacing:.2em;z-index:9;text-align:center;padding:20px;line-height:1.6}
+#echoTxt b.g,#ammo b.g{color:var(--gold)}
+#ammo{font-size:12px;opacity:.85}
+.echo{display:flex;align-items:center;gap:12px;background:var(--ink);color:var(--paper);padding:9px 14px;border:2px dashed var(--gold);transform:rotate(-1.2deg);font:700 15px/1.25 var(--ui)}
+.echo b{flex:none;font:400 14px var(--disp);color:var(--ink);background:var(--red);padding:5px 8px 3px;transform:rotate(-6deg);box-shadow:2px 2px 0 rgba(0,0,0,.4);color:#fff}
+.echo em{font-style:normal;color:var(--gold)}
+.lines .note{display:block;font:700 13px var(--ui);letter-spacing:.04em;opacity:.7;margin-top:-2px}
+.lines .note:before{display:none}
 @media (max-width:600px){#score{font-size:32px}#bag{font-size:23px}#hudR{top:calc(62px + env(safe-area-inset-top))}#msg{font-size:30px}.pow{width:96px}.big{font-size:44px}#wbar,#dtrack{width:124px}}
 @media (min-aspect-ratio:23/20) and (min-width:760px){#menu{align-items:flex-start;padding-left:calc(5vw + env(safe-area-inset-left))}.title{text-align:left;transform:rotate(-3deg);transform-origin:0 0}.mbot{width:min(400px,42vw)}}
 @media (max-aspect-ratio:1/1){.mbot{gap:9px}.card{padding:9px 14px 8px}.stats b{font-size:18px}}
@@ -160,6 +167,8 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
     <div id="dtrack"><i id="dpip"></i></div>
     <div id="droneTxt" class="hl tn"></div>
     <div id="dropTxt" class="hl tn"></div>
+    <div id="echoTxt" class="hl tn"></div>
+    <div id="ammo" class="hl tn"></div>
   </div>
   <div id="msg"></div>
   <div id="combo"></div>
@@ -168,6 +177,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 <div id="menu" class="screen hide">
   <div class="title"><h1>GOLD <span>RUSH</span><br>HOUR</h1><p>Grab the gold. Outrun the drone. Don't get greedy.</p></div>
   <div class="mbot">
+    <div id="mEcho" class="echo hide"></div>
     <div class="stats"><div><span>Best</span><b id="mBest" class="tn">0</b></div><div><span>Bank</span><b id="mBank" class="tn">0</b></div><div><span>Multiplier</span><b id="mLvl" class="tn">×1</b></div></div>
     <div class="card"><h3><span>Missions · one run each</span><span id="mSet"></span></h3><div id="mMis"></div></div>
     <button id="playBtn" class="btn primary pulse">RUN</button>
@@ -229,7 +239,7 @@ const store = (() => {
     set: (k, v) => { mem[k] = v; if (ok) { try { localStorage.setItem(k, v); } catch (e) { } } }
   };
 })();
-const DEF = { bank: 0, best: 0, bestDist: 0, level: 1, missions: [], up: { strap: 0, hush: 0, feather: 0 }, outfit: 'night', owned: ['night'], sound: true, runs: 0, q: 0 };
+const DEF = { bank: 0, best: 0, bestDist: 0, level: 1, missions: [], up: { strap: 0, hush: 0, feather: 0 }, outfit: 'night', owned: ['night'], sound: true, runs: 0, q: 0, lost: null, throws: 0 };
 function loadSave() {
   let s = null; try { s = JSON.parse(store.get(SAVE_KEY)); } catch (e) { }
   const o = JSON.parse(JSON.stringify(DEF));
@@ -241,7 +251,8 @@ function loadSave() {
     if (s.up && typeof s.up.magnet === 'number' && !s.up.hush) o.up.hush = num(s.up.magnet, 0, 5); // old saves: magnet became Hush
     if (Array.isArray(s.owned)) o.owned = [...new Set(['night', ...s.owned.filter(x => typeof x === 'string')])];
     if (typeof s.outfit === 'string' && o.owned.includes(s.outfit)) o.outfit = s.outfit;
-    o.sound = s.sound !== false;
+    o.sound = s.sound !== false; o.throws = num(s.throws, 0);
+    if (s.lost && Number.isFinite(+s.lost.n) && Number.isFinite(+s.lost.d) && +s.lost.n >= 5) o.lost = { n: num(s.lost.n, 0, 5000), d: num(s.lost.d, 0, 1e6) };
     if (Array.isArray(s.missions)) o.missions = s.missions.filter(m => m && typeof m.id === 'string' && Number.isFinite(m.n)).slice(0, 3).map(m => ({ id: m.id, n: m.n, done: !!m.done }));
   }
   return o;
@@ -275,6 +286,7 @@ const MT = {
   score: { t: n => `Score ${fmt(n)}`, n: l => 2500 + 2500 * l },
   swing: { t: n => `Swing across ${n} gap${n > 1 ? 's' : ''}`, n: l => 1 + l },
   wall: { t: n => `Kick off ${n} wall${n > 1 ? 's' : ''}`, n: l => 1 + l },
+  hits: { t: n => `Hit the drone with gold ${n} time${n > 1 ? 's' : ''}`, n: l => 1 + l },
 };
 const niceN = n => n < 50 ? Math.round(n) : n < 1000 ? Math.round(n / 5) * 5 : Math.round(n / 50) * 50;
 function ensureMissions() {
@@ -402,6 +414,8 @@ const SFX = (() => {
     thunder(d) { if (!ok()) return; const t = ctx.currentTime + d; noise(t, 2.6, 0.55, 'lowpass', 520, 0.6, 70); noise(t, 0.25, 0.35, 'highpass', 1800, 0.6, 600); tone('sine', 48, t, 0.05, 2.2, 0.45, 30); },
     whoosh() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.9, 0.3, 'bandpass', 300, 0.8, 1400); },
     flame() { if (!ok()) return; const t = ctx.currentTime; noise(t, 1.2, 0.45, 'lowpass', 2200, 0.5, 400); tone('sine', 70, t, 0.01, 0.6, 0.35, 40); },
+    clank() { if (!ok()) return; const t = ctx.currentTime; tone('square', 1650, t, 0.002, 0.16, 0.05, 900); tone('triangle', 2480, t, 0.002, 0.3, 0.05, 2300); noise(t, 0.12, 0.2, 'highpass', 3500); },
+    toss() { if (!ok()) return; const t = ctx.currentTime; for (let i = 0; i < 5; i++) tone('triangle', 1900 + i * 260, t + i * 0.028, 0.002, 0.09, 0.03); noise(t, 0.2, 0.1, 'bandpass', 2200, 1, 900); },
     pop(f) { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.5, 0.18, 'bandpass', 900 * f, 0.7, 200); tone('triangle', 1400 * f, t + 0.02, 0.005, 0.5, 0.025, 2600 * f); },
     thud(h) { if (!ok()) return; const t = ctx.currentTime; tone('sine', 90, t, 0.002, 0.4, 0.35 + 0.3 * h, 30); noise(t, 0.24, 0.2 + 0.25 * h, 'lowpass', 700); },
     jet() { if (!ok()) return; const t = ctx.currentTime; noise(t, 1.5, 0.5, 'bandpass', 900, 0.6, 260); tone('sine', 120, t, 0.2, 1.1, 0.3, 60); },
@@ -2235,7 +2249,108 @@ const SP = (() => {
     }
   }
   function update(dt) { updateBillboard(dt); updateGas(dt); updateStorm(dt); updateFireworks(dt); updateStreaks(dt); }
-  return { reset, step, update, billboard: BB, gas: GM, strike, fireworks, startBillboard, startGas };
+  return { reset, step, update, billboard: BB, gas: GM, strike, fireworks, startBillboard, startGas, roomAt, clear };
+})();
+
+
+// ---------------------------------------------------------------- the gold is ammo: throw a fistful at the drone
+const GT = (() => {
+  const N = 12, coins = [], cg = POOL.coin.mesh.geometry, cm = POOL.coin.mesh.material;
+  for (let i = 0; i < N; i++) { const m = new THREE.Mesh(cg, cm); m.visible = false; m.frustumCulled = false; scene.add(m); coins.push({ m, t: -1, d: 0, sx: 0, sy: 0, sz: 0, hit: false }); }
+  const _b = new THREE.Vector3();
+  let pend = 0, hitAt = -1, clutch = false;
+  function reset() { for (const c of coins) { c.t = -1; c.m.visible = false; } pend = 0; hitAt = -1; }
+  function canThrow() { return state === 'run' && !P.dead && R.carried >= 5 && R.throwCd <= 0; }
+  function fire() {
+    if (state !== 'run' || P.dead) return;
+    if (R.throwCd > 0) return;
+    if (R.carried < 5) { hint('Need <b>5</b> gold to throw', 1.1); return; }
+    const n = Math.min(10, R.carried); R.carried -= n; R.throwCd = 0.7; pend = n;
+    clutch = R.chase < DANGER; save.throws++;
+    RIG.bag.getWorldPosition(_b);
+    let k = 0;
+    for (const c of coins) { if (k >= Math.min(N, n)) break; if (c.t >= 0) continue; Object.assign(c, { t: 0, d: k * 0.035, sx: _b.x + rnd(-0.2, 0.2), sy: _b.y + 0.2, sz: _b.z + rnd(-0.2, 0.2), hit: false }); c.m.visible = true; k++; }
+    hitAt = 0.32 + 0.12 * clamp(droneDist() / 20, 0, 1);
+    SFX.toss(); AN.bagPv -= 5; CAM.shake = Math.min(1, CAM.shake + 0.08);
+  }
+  function land() {
+    const before = droneDist();
+    R.chase = clamp(R.chase + 0.24, 0, 1); R.stunT = 1.8; R.hits++;
+    const gain = Math.round(droneDist() - before);
+    SFX.clank(); CAM.shake = Math.min(1, CAM.shake + 0.2);
+    for (let i = 0; i < 26; i++) FX.emit(DR.pos.x, DR.pos.y, DR.pos.z, rnd(-6, 6), rnd(-1, 6), rnd(-6, 6), 1, rnd(0.6, 0.9), 0.25, 1, rnd(0.12, 0.25), rnd(0.3, 0.6), 12);
+    DR.spin = 1;
+    if (clutch) { R.score += 60 * save.level; combo('Clutch hit!', `Drone knocked back ${gain} m · +${60 * save.level}`, 1.4); }
+    else combo('Direct hit', `Drone knocked back ${gain} m`, 1.1);
+    pend = 0;
+  }
+  function update(dt) {
+    if (R.throwCd > 0) R.throwCd -= dt;
+    if (state === 'run' && R.stunT > 0) R.stunT -= dt;
+    if (hitAt >= 0) { hitAt -= dt; if (hitAt < 0 && state === 'run') land(); }
+    for (const c of coins) {
+      if (c.t < 0) continue; c.t += dt; const u = clamp((c.t - c.d) / 0.42, 0, 1);
+      if (c.t >= c.d + 0.42) { c.t = -1; c.m.visible = false; continue; }
+      const e = u * u * (3 - 2 * u);
+      c.m.position.set(lerp(c.sx, DR.pos.x, e), lerp(c.sy, DR.pos.y, e) + Math.sin(Math.PI * u) * 1.6, lerp(c.sz, DR.pos.z, e));
+      c.m.rotation.set(c.t * 19, c.t * 7, 0); c.m.scale.setScalar(u > 0 ? 1 : 0.001);
+      if (u > 0 && Math.random() < 0.4) FX.emit(c.m.position.x, c.m.position.y, c.m.position.z, 0, 0, 0, 1, 0.8, 0.3, 0.5, 0.1, 0.18, 0);
+    }
+    // teach it the first few times the drone gets close with gold to spare
+    if (state === 'run' && save.throws < 2 && R.chase < 0.42 && R.carried >= 10 && hintT <= 0 && R.t > 4) hint(TOUCH ? '<b>Tap</b> to throw gold at the drone' : 'Press <kbd>F</kbd> to throw gold at the drone', 2.6);
+  }
+  return { reset, fire, update, canThrow };
+})();
+
+// ---------------------------------------------------------------- the bag you lost waits on the roof where you fell
+const ECHO = (() => {
+  const grp = new THREE.Group(); grp.visible = false; scene.add(grp);
+  let sack = new THREE.Group(); grp.add(sack); // swapped for a copy of the runner's bag once the rig exists
+  function makeSack() { grp.remove(sack); sack = RIG.bag.clone(); sack.position.set(0, 0.55, 0); sack.scale.setScalar(1.7); sack.rotation.set(0.35, 0, 0.5); grp.add(sack); }
+  const beamMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false, uniforms: { uT: { value: 0 } },
+    vertexShader: `varying float vY; void main(){ vY = position.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `uniform float uT; varying float vY; void main(){ float k = 1.0 - clamp(vY / 60.0, 0.0, 1.0); float a = (0.85 * k * k + 0.5 * smoothstep(3.0, 0.0, vY)) * (0.75 + 0.25 * sin(uT * 5.0 - vY * 0.4)); gl_FragColor = vec4(vec3(1.0, 0.78, 0.3) * a, a); }`,
+  });
+  const beamGeo = new THREE.CylinderGeometry(0.8, 1.1, 60, 18, 1, true); beamGeo.translate(0, 30, 0);
+  const beam = new THREE.Mesh(beamGeo, beamMat); beam.frustumCulled = false; grp.add(beam);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.25, 32), new THREE.MeshBasicMaterial({ color: 0xffc83d, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04; grp.add(ring);
+  const E = { want: null, on: false, r: null, s: 0, x: 0, n: 0, t: 0, nextTry: 0 };
+  function reset() { E.want = null; E.on = false; E.r = null; grp.visible = false; }
+  function arm() { reset(); if (save.lost && save.lost.n >= 5) { E.want = { ...save.lost }; E.nextTry = Math.max(70, E.want.d - 48); } }
+  function place() {
+    const r = P.run, s = P.s + 48;
+    if (!SP.roomAt(r, s, 4)) return false;
+    SP.clear(r, s - 5, s + 5);
+    makeSack(); const lane = ri(0, 2); E.on = true; E.r = r; E.s = s; E.x = LANES[lane]; E.n = E.want.n; E.t = 0;
+    wpos(r, s, E.x, _w); grp.position.set(_w.x, 0, _w.z); grp.rotation.y = yawOf(r.d) + rnd(-0.6, 0.6); grp.visible = true;
+    coinArc(r, s - 9, lane);
+    msg('Your bag!', `${E.n} coins, right where you fell`, 1.6); SFX.pop(0.8);
+    return true;
+  }
+  function gone(why) { E.on = false; E.want = null; grp.visible = false; if (save.lost) { save.lost = null; persist(); } if (why) msg(why, 'That gold is gone for good', 1.3); }
+  function step() {
+    if (state !== 'run') return;
+    if (E.want && !E.on && P.dist >= E.nextTry) { if (!place()) E.nextTry = P.dist + 12; else return; }
+    if (!E.on) return;
+    if (P.run === E.r && Math.abs(P.s - E.s) < 1.4 && Math.abs(P.x - E.x) < 1.25 && P.y < 1.6) {
+      R.carried += E.n; R.carryMax = Math.max(R.carryMax, R.carried); R.echoGot = true;
+      const n = E.n; E.on = false; E.want = null; grp.visible = false; save.lost = null; persist();
+      wpos(E.r, E.s, E.x, _w); burst(_w.x, 1.2, _w.z, 40, 1, 0.78, 0.3, 5, 0.26, 0.8);
+      SFX.bank(); R.score += 25 * save.level; msg('Got it back!', `+${n} gold in your bag · now bank it`, 1.8);
+      return;
+    }
+    if ((P.run === E.r && P.s > E.s + 3) || (P.run !== E.r && !W.runs.has(E.r))) gone('Left it behind');
+  }
+  function update(dt) {
+    beamMat.uniforms.uT.value += dt;
+    if (!E.on) return; E.t += dt;
+    sack.position.y = 0.55 + Math.sin(E.t * 2.4) * 0.05; ring.scale.setScalar(1 + 0.15 * Math.sin(E.t * 4));
+    if (Math.random() < dt * 8) FX.emit(grp.position.x + rnd(-0.5, 0.5), rnd(0.2, 1.4), grp.position.z + rnd(-0.5, 0.5), 0, rnd(1, 2.5), 0, 1, 0.8, 0.35, 0.7, rnd(0.08, 0.15), rnd(0.6, 1.1), -1);
+  }
+  const ahead = () => E.on ? (P.run === E.r ? E.s - P.s : null) : E.want ? E.want.d - P.dist : null;
+  return { reset, arm, step, update, ahead, E };
 })();
 
 // ---------------------------------------------------------------- run state
@@ -2246,13 +2361,13 @@ let state = 'boot', shopOpen = false, shopFrom = 'menu', shopTab = 'up', overRea
 const weightF = () => R.featherT > 0 ? 0 : R.carried / CAPS[save.up.strap];
 const multNow = () => save.level * (1 + R.carried / 50);
 const droneDist = () => 2.3 + 26 * Math.pow(R.chase, 1.35);
-const chaseRate = () => R.hushT > 0 ? 0.55 : R.featherT > 0 ? 0.25 : 0.085 * (1 - weightF() / 0.62);
+const chaseRate = () => R.hushT > 0 ? 0.55 : R.stunT > 0 ? 0.2 : R.featherT > 0 ? 0.25 : 0.085 * (1 - Math.min(weightF(), 1.3) / 0.62);
 
 function resetPlayer(r) {
   Object.assign(P, { run: r, s: 0, x: 0, vx: 0, lane: 1, prevLane: 1, y: 0, vy: 0, ground: true, coyote: 0, bufJ: 0, bufS: 0, slideT: 0, turnQ: 0, yaw: 0, visYaw: 0, speed: 0, dist: 0, stT: 0, slowT: 0, landK: 0, inv: 0, dead: false, cause: '', kb: 0, sw: null, swDone: false, dash: 0, wallT: 0 });
 }
 function resetRun() {
-  Object.assign(R, { t: 0, score: 0, carried: 0, banked: 0, coins: 0, jumps: 0, slides: 0, turns: 0, carryMax: 0, cleanFrom: 0, cleanMax: 0, powers: 0, hushT: 0, featherT: 0, hushMax: 1, featherMax: 1, chase: 0.55, revives: 0, streak: 0, lastCoin: -9, deathT: 0, lost: 0, bestShown: false, warned: false, misT: 0, blinkT: 0, finalized: false, caughtBy: '', swings: 0, wallKicks: 0, nearMiss: 0 });
+  Object.assign(R, { t: 0, score: 0, carried: 0, banked: 0, coins: 0, jumps: 0, slides: 0, turns: 0, carryMax: 0, cleanFrom: 0, cleanMax: 0, powers: 0, hushT: 0, featherT: 0, hushMax: 1, featherMax: 1, chase: 0.55, revives: 0, streak: 0, lastCoin: -9, deathT: 0, lost: 0, bestShown: false, warned: false, misT: 0, blinkT: 0, finalized: false, caughtBy: '', swings: 0, wallKicks: 0, nearMiss: 0, hits: 0, stunT: 0, throwCd: 0, prevLost: null, echoGot: false });
   AN.deathRot = 0; AN.air = 0; AN.sl = 0; AN.roll = 0;
 }
 function extend() {
@@ -2322,6 +2437,7 @@ window.addEventListener('keydown', e => {
   else if (k === 'ArrowRight' || k === 'KeyD') act('R');
   else if (k === 'ArrowUp' || k === 'KeyW' || k === 'Space') act('U');
   else if (k === 'ArrowDown' || k === 'KeyS') act('D');
+  else if (k === 'KeyF' || k === 'KeyE' || k === 'ShiftLeft' || k === 'ShiftRight') GT.fire();
   else if (k === 'Escape' || k === 'KeyP') pause();
 });
 { // swipes fire as soon as the finger has moved far enough, not on release
@@ -2335,7 +2451,8 @@ window.addEventListener('keydown', e => {
       if (Math.abs(dx) > th || Math.abs(dy) > th) { done = true; if (Math.abs(dx) > Math.abs(dy)) act(dx < 0 ? 'L' : 'R'); else act(dy < 0 ? 'U' : 'D'); }
     }
   }, { passive: true });
-  canvas.addEventListener('touchend', () => { id = null; }, { passive: true });
+  let t0 = 0; canvas.addEventListener('touchstart', () => { t0 = performance.now(); }, { passive: true });
+  canvas.addEventListener('touchend', e => { if (!done && id !== null && performance.now() - t0 < 260) GT.fire(); id = null; }, { passive: true });
 }
 ['pointerdown', 'keydown', 'touchstart'].forEach(ev => window.addEventListener(ev, () => SFX.init(), { passive: true }));
 
@@ -2398,7 +2515,7 @@ function step(dt) {
   for (const h of r.hints) if (!h.shown && P.s > h.s - 30) { h.shown = true; showHint(h.k); }
   if ((R.misT -= dt) <= 0) { R.misT = 0.25; checkMissions(); }
   EQ.update(dt);
-  EV.step(); SP.step();
+  EV.step(); SP.step(); ECHO.step();
 }
 // ---------------------------------------------------------------- crane swing
 function startSwing(r) {
@@ -2528,7 +2645,7 @@ function misVal(id) {
     case 'coins': return R.coins; case 'dist': return P.dist; case 'bank': return R.banked; case 'jumps': return R.jumps;
     case 'slides': return R.slides; case 'turns': return R.turns; case 'carry': return R.carryMax; case 'clean': return R.cleanMax;
     case 'power': return R.powers; case 'score': return R.score;
-    case 'swing': return R.swings; case 'wall': return R.wallKicks;
+    case 'swing': return R.swings; case 'wall': return R.wallKicks; case 'hits': return R.hits;
   } return 0;
 }
 function checkMissions() {
@@ -2563,6 +2680,8 @@ function showOver() {
   const sc = Math.floor(R.score); R.newBest = sc > save.best && sc > 0;
   if (R.newBest) save.best = sc;
   save.bestDist = Math.max(save.bestDist, Math.floor(P.dist));
+  R.prevLost = save.lost;
+  if (R.carried >= 5) save.lost = { n: R.carried, d: Math.max(80, Math.floor(P.dist)) };
   persist(); renderOver(); setScreen('over'); overReady = performance.now() + 600;
 }
 function renderOver() {
@@ -2574,7 +2693,7 @@ function renderOver() {
   $('oBest').innerHTML = R.newBest ? '<span class="gold">New best!</span>' : short > 0 && short < save.best * 0.25 ? `<span class="gold">Only ${fmt(short)} short of your best</span>` : `Best ${fmt(save.best)}`;
   $('oLines').innerHTML = `<div><span>Distance</span><b>${fmt(P.dist)} m</b></div>`
     + `<div class="good"><span>Banked this run</span><b>+${fmt(R.banked)}</b></div>`
-    + (R.carried > 0 ? `<div class="bad"><span>Lost with the bag</span><b>−${fmt(R.carried)}</b></div>` : '')
+    + (R.carried >= 5 ? `<div class="bad"><span>Left on the roof at ${fmt(P.dist)} m</span><b>${fmt(R.carried)}</b></div><div class="note">It'll be waiting there next run. Get it back.</div>` : R.carried > 0 ? `<div class="bad"><span>Lost with the bag</span><b>−${fmt(R.carried)}</b></div>` : '')
     + `<div><span>Bank</span><b><span class="coin"></span> ${fmt(save.bank)}</b></div>`;
   $('oMis').innerHTML = save.missions.map(m => `<div class="mis ${m.done ? 'done' : ''}"><span class="bx"></span><span class="t">${MT[m.id].t(m.n)}</span><span class="p">${m.done ? '' : fmt(Math.min(misVal(m.id), m.n)) + ' / ' + fmt(m.n)}</span></div>`).join('');
   const all = save.missions.every(m => m.done);
@@ -2590,7 +2709,7 @@ function finalizeRun() {
 }
 function revive() {
   if (state !== 'over' || R.revives || save.bank < REVIVE) return;
-  save.bank -= REVIVE; persist(); R.revives = 1; SFX.buy();
+  save.bank -= REVIVE; save.lost = R.prevLost; persist(); R.revives = 1; SFX.buy();
   let r = P.run;
   if (P.cause === 'missed' || P.s > r.L - 1) {
     const c = r.children[r.jt === 'L' ? 0 : r.jt === 'R' ? 1 : ri(0, 1)];
@@ -2612,7 +2731,7 @@ function newWorld() {
   for (const r of [...W.runs]) releaseRun(r);
   W.pending.length = 0; W.flying.clear(); W.tutorial = save.runs < 2; W.nextDrop = 330; W.bestD = save.bestDist;
   const r = newRun(null, 0);
-  resetPlayer(r); resetRun(); extend(); trailReset(); EV.reset(); EQ.reset(); SP.reset();
+  resetPlayer(r); resetRun(); extend(); trailReset(); EV.reset(); EQ.reset(); SP.reset(); GT.reset(); ECHO.reset();
   CAM.yaw = 0; AN.phase = 0;
 }
 function toMenu() {
@@ -2622,7 +2741,7 @@ function toMenu() {
 function startRun() {
   if (state === 'over') { finalizeRun(); newWorld(); CAM.blend = 1; }
   else if (state !== 'menu') return;
-  resetRun(); state = 'run'; setScreen(null); SFX.init(); SFX.mode('run');
+  resetRun(); ECHO.arm(); state = 'run'; setScreen(null); SFX.init(); SFX.mode('run');
   msgT = 0; H.msg.classList.remove('on');
 }
 function pause() {
@@ -2636,7 +2755,9 @@ function renderMenu() {
   $('mSet').textContent = `${save.missions.filter(m => m.done).length} / 3`;
   $('mMis').innerHTML = save.missions.map(m => `<div class="mis ${m.done ? 'done' : ''}"><span class="bx"></span><span class="t">${MT[m.id].t(m.n)}</span></div>`).join('');
   $('sndBtn').textContent = SFX.on ? 'Sound on' : 'Sound off';
-  $('keysHint').textContent = TOUCH ? 'Swipe to change lanes, jump, slide and turn' : '← → lanes and corners  ·  ↑ or Space jump  ·  ↓ slide  ·  Esc pause';
+  const L = save.lost; $('mEcho').classList.toggle('hide', !L);
+  if (L) $('mEcho').innerHTML = `<b>Unclaimed</b><span>Your bag, <span class="coin"></span> ${fmt(L.n)}, is lying on a roof at <em>${fmt(L.d)} m</em>. Reach it before you fall again.</span>`;
+  $('keysHint').textContent = TOUCH ? 'Swipe to run · Tap to throw gold at the drone' : '← → lanes  ·  ↑ jump  ·  ↓ slide  ·  F throw gold  ·  Esc pause';
 }
 function openShop(from) { shopOpen = true; shopFrom = from; renderShop(); setScreen('shop'); }
 function closeShop() { shopOpen = false; if (shopFrom === 'over') { renderOver(); setScreen('over'); } else { renderMenu(); setScreen('menu'); } }
@@ -2722,6 +2843,10 @@ function updateHUD(dt) {
   const pp = Math.round((1 - clamp(R.chase, 0, 1)) * 108); if (HL.pp !== pp) { HL.pp = pp; $('dpip').style.left = pp + 'px'; }
   const nd = R.carried > 0 ? nextDrop() : null;
   setT(H.drop, 'nd', nd !== null ? `Next drop <b>${Math.round(nd)} m</b>` : '', true);
+  const ea = state === 'run' ? ECHO.ahead() : null;
+  setT($('echoTxt'), 'ec', ea !== null && ea > -2 ? `Your old bag <b class="g">${Math.max(0, Math.round(ea))} m</b>` : '', true);
+  const am = state === 'run' && R.carried >= 5 ? (R.throwCd > 0 ? 'Reloading…' : `${TOUCH ? 'Tap' : 'F'} · throw <b class="g">10</b> at the drone`) : '';
+  setT($('ammo'), 'am', am, true);
   const items = []; if (R.hushT > 0) items.push(['hush', 'HUSH', R.hushT / R.hushMax, '#b79bff']); if (R.featherT > 0) items.push(['fea', 'FEATHER', R.featherT / R.featherMax, '#8fd3ff']);
   const key = items.map(i => i[0]).join();
   if (HL.pows !== key) { HL.pows = key; H.pows.innerHTML = items.map(i => `<div class="pow" style="color:${i[3]}"><span style="color:#fff">${i[1]}</span><i id="pw_${i[0]}"></i></div>`).join(''); }
@@ -2857,6 +2982,7 @@ function updateDrone(dt) {
   const dy = DR.root.rotation.y, vf = DR.vel.x * -Math.sin(dy) + DR.vel.z * -Math.cos(dy), vr = DR.vel.x * Math.cos(dy) - DR.vel.z * Math.sin(dy);
   DR.tilt.rotation.x = damp(DR.tilt.rotation.x, clamp(-vf * 0.022, -0.45, 0.45), 6, dt);
   DR.tilt.rotation.z = damp(DR.tilt.rotation.z, clamp(-vr * 0.03, -0.4, 0.4), 6, dt);
+  if (DR.spin > 0) { DR.spin = Math.max(0, DR.spin - dt * 0.8); DR.tilt.rotation.y += dt * 22 * DR.spin; DR.tilt.rotation.z += Math.sin(DR.t * 30) * 0.35 * DR.spin; } else DR.tilt.rotation.y = damp(DR.tilt.rotation.y, 0, 4, dt);
   DR.root.rotation.z = QUAKE > 0.01 ? Math.sin(TIME * 31) * 0.1 * QUAKE * (0.6 + 0.4 * Math.sin(TIME * 6.2)) : damp(DR.root.rotation.z, 0, 8, dt);
   const ph = Math.floor(DR.t * 6) % 2;
   DR.red.material.opacity = ph ? 1 : 0.12; DR.blue.material.opacity = ph ? 0.12 : 1;
@@ -2948,7 +3074,7 @@ function visuals(dt) {
       else POOL.coin.put(c.i, c.wx, c.wy, c.wz, 0, 0.8, 0.8, 0.8);
     }
   }
-  EV.update(dt); SP.update(dt);
+  EV.update(dt); SP.update(dt); GT.update(dt); ECHO.update(dt);
   FX.update(dt); DUST.update(dt);
   for (const p of IPool.all) p.flush();
   if (state === 'run' || state === 'dying' || state === 'paused') updateHUD(dt);
@@ -3008,7 +3134,7 @@ requestAnimationFrame(frame);
 
 if (DEBUG) {
   window.__grh = {
-    P, R, W, AN, CAM, DR, EV, SP, EQ, ROPE, RIG: () => RIG, save, DBG, POOL, renderer, scene, camera, act, startRun, toMenu, die, showOver, revive, newWorld, extend, floorAt, droneDist, chaseRate, weightF, nextDrop, step, wpos,
+    P, R, W, AN, CAM, DR, EV, SP, GT, ECHO, EQ, ROPE, RIG: () => RIG, save, DBG, POOL, renderer, scene, camera, act, startRun, toMenu, die, showOver, revive, newWorld, extend, floorAt, droneDist, chaseRate, weightF, nextDrop, step, wpos,
     get state() { return state; }, set state(v) { state = v; },
     sim(n, dt = 1 / 60) { for (let i = 0; i < n; i++) tick(dt); renderer.render(scene, camera); },
     advance(n, dt = 1 / 60) { for (let i = 0; i < n; i++) tick(dt); renderer.render(scene, camera); },
